@@ -46,6 +46,8 @@
             <input type="text" id="text-input" placeholder="Напишите сообщение..." onkeypress="if(event.key==='Enter') sendText()">
             <button class="btn-primary" onclick="sendText()">Отправить</button>
             <button class="btn-voice" id="record-btn" onclick="toggleRecording()">🎤 Голос</button>
+            <input type="file" id="audio-file" accept="audio/*" style="display:none" onchange="uploadAudioFile(this)">
+            <button class="btn-primary" onclick="document.getElementById('audio-file').click()">📎 Файл</button>
         </div>
     </div>
 </div>
@@ -106,6 +108,19 @@
         addMessage('ai', data.ai_reply);
     }
 
+    async function uploadAudioFile(input) {
+        if (!input.files[0]) return;
+        const formData = new FormData();
+        formData.append('user_id', currentUserId);
+        formData.append('audio', input.files[0]);
+        addMessage('user', '⏳ <i>Загрузка аудиофайла в S3...</i>');
+        const res = await fetch('/api/chat/voice', { method: 'POST', body: formData });
+        const data = await res.json();
+        const msgs = document.getElementById('messages').children;
+        msgs[msgs.length - 1].innerHTML = `🎤 ${data.transcribed_text}<span class="s3-tag">S3 Audio: ${data.s3_url}</span>`;
+        addMessage('ai', data.ai_reply);
+        input.value = '';
+    }
     async function toggleRecording() {
         const btn = document.getElementById('record-btn');
 
