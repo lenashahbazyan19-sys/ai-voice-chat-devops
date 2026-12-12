@@ -32,7 +32,7 @@ jobs:
             cd ~/ai-voice-chat-devops
             if [ ! -d ".git" ]; then
               git init
-              git remote add origin https://github.com{{ github.repository }}.git
+              git remote add origin https://https://https://https://github.com{{ github.repository }}.git
             fi
             git fetch origin main
             git reset --hard origin/main
