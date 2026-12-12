@@ -28,7 +28,12 @@ jobs:
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
-            cd ~/ai-voice-chat-devops || git clone https://github.com{{ github.repository }}.git ~/ai-voice-chat-devops
+            mkdir -p ~/ai-voice-chat-devops
             cd ~/ai-voice-chat-devops
-            git pull origin main
-            docker compose up -d --build
+            if [ ! -d ".git" ]; then
+              git init
+              git remote add origin https://github.com{{ github.repository }}.git
+            fi
+            git fetch origin main
+            git reset --hard origin/main
+            sudo docker compose up -d --build
