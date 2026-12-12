@@ -21,19 +21,21 @@ jobs:
         run: |
           python -m py_compile app/main.py app/database.py app/models.py
 
-      - name: Deploy to EC2 via SSH (CD)
+      - name: Copy project files to EC2 (CD)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: "app/*,Dockerfile,docker-compose.yml"
+          target: "/home/ubuntu/ai-voice-chat-devops"
+
+      - name: Restart Docker containers on EC2
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
-            mkdir -p ~/ai-voice-chat-devops
             cd ~/ai-voice-chat-devops
-            if [ ! -d ".git" ]; then
-              git init
-              git remote remove origin || true; git remote add origin https://github.com/${{ github.repository }}.git
-            fi
-            git fetch origin main
-            git reset --hard origin/main
             sudo docker compose up -d --build
