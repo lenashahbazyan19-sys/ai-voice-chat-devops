@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Voice & Text Chat</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #1e1e2f; color: #fff; display: flex; justify-content: center; padding: 20px; }
+        .container { width: 100%; max-width: 650px; background: #2a2a40; border-radius: 10px; padding: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.4); }
+        h2 { margin-top: 0; text-align: center; color: #00d4ff; }
+        #login-box, #chat-box { display: flex; flex-direction: column; gap: 15px; }
+        #chat-box { display: none; }
+        .messages { height: 400px; overflow-y: auto; background: #181826; padding: 15px; border-radius: 8px; display: flex; flex-direction: column; gap: 10px; }
+        .msg { padding: 10px 14px; border-radius: 8px; max-width: 80%; line-height: 1.4; }
+        .msg.user { background: #007bff; align-self: flex-end; }
+        .msg.ai { background: #3b3b58; align-self: flex-start; }
+        .s3-tag { display: block; font-size: 11px; color: #a0e8ff; margin-top: 5px; word-break: break-all; }
+        .controls { display: flex; gap: 10px; }
+        input[type="text"], input[type="email"] { flex: 1; padding: 10px; border-radius: 6px; border: none; outline: none; font-size: 15px; }
+        button { padding: 10px 16px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; }
+        .btn-primary { background: #00d4ff; color: #000; }
+        .btn-voice { background: #ff4757; color: #fff; }
+        .btn-voice.recording { background: #2ed573; color: #000; animation: pulse 1s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h2>AI DevOps Assistant</h2>
+
+    <!-- Блок входа -->
+    <div id="login-box">
+        <p>Введите ваш Gmail или логин для входа в чат:</p>
+        <div class="controls">
+            <input type="email" id="email-input" placeholder="example@gmail.com" required>
+            <button class="btn-primary" onclick="login()">Войти</button>
+        </div>
+    </div>
+
+    <!-- Блок чата -->
+    <div id="chat-box">
+        <div>Вы вошли как: <strong id="user-email-display"></strong></div>
+        <div class="messages" id="messages"></div>
+
+        <div class="controls">
+            <input type="text" id="text-input" placeholder="Напишите сообщение..." onkeypress="if(event.key==='Enter') sendText()">
+            <button class="btn-primary" onclick="sendText()">Отправить</button>
+            <button class="btn-voice" id="record-btn" onclick="toggleRecording()">🎤 Голос</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let currentUserId = null;
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let isRecording = false;
+
+    function addMessage(sender, text, s3Url = null) {
+        const box = document.getElementById('messages');
+        const div = document.createElement('div');
+        div.className = 'msg ' + sender;
+        div.innerHTML = text;
+        if (s3Url) {
+            div.innerHTML += `<span class="s3-tag">S3 Audio: ${s3Url}</span>`;
+        }
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+    }
+
+    async function login() {
+        const email = document.getElementById('email-input').value.trim();
+        if (!email) return alert('Введите email!');
+
+        const formData = new FormData();
+        formData.append('email', email);
+
+        const res = await fetch('/api/login', { method: 'POST', body: formData });
+        const data = await res.json();
+
+        currentUserId = data.user_id;
+        document.getElementById('user-email-display').innerText = data.email;
+        document.getElementById('login-box').style.display = 'none';
+        document.getElementById('chat-box').style.display = 'flex';
+
+        document.getElementById('messages').innerHTML = '';
+        data.history.forEach(msg => {
+            addMessage(msg.sender, msg.content, msg.s3_url);
+        });
+    }
+
+    async function sendText() {
+        const input = document.getElementById('text-input');
+        const text = input.value.trim();
+        if (!text) return;
+
+        addMessage('user', text);
+        input.value = '';
+
+        const formData = new FormData();
+        formData.append('user_id', currentUserId);
+        formData.append('message', text);
+
+        const res = await fetch('/api/chat/text', { method: 'POST', body: formData });
+        const data = await res.json();
+        addMessage('ai', data.ai_reply);
+    }
+
+    async function toggleRecording() {
+        const btn = document.getElementById('record-btn');
+
+        if (!isRecording) {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                audioChunks = [];
+
+                mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+                mediaRecorder.onstop = async () => {
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                    const formData = new FormData();
+                    formData.append('user_id', currentUserId);
+                    formData.append('audio', audioBlob, 'voice.webm');
+
+                    addMessage('user', '⏳ <i>Обработка голосового сообщения...</i>');
+
+                    const res = await fetch('/api/chat/voice', { method: 'POST', body: formData });
+                    const data = await res.json();
+
+                    // Обновляем последнее сообщение пользователя с расшифровкой и S3
+                    const msgs = document.getElementById('messages').children;
+                    msgs[msgs.length - 1].innerHTML = `🎤 ${data.transcribed_text}<span class="s3-tag">S3 Audio: ${data.s3_url}</span>`;
+
+                    addMessage('ai', data.ai_reply);
+                };
+
+                mediaRecorder.start();
+                isRecording = true;
+                btn.innerText = '⏹ Стоп';
+                btn.classList.add('recording');
+            } catch (err) {
+                alert('Нет доступа к микрофону: ' + err);
+            }
+        } else {
+            mediaRecorder.stop();
+            isRecording = false;
+            btn.innerText = '🎤 Голос';
+            btn.classList.remove('recording');
+        }
+    }
+</script>
+</body>
+</html>
